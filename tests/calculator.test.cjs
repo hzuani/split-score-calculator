@@ -49,4 +49,14 @@ test('CSV upload preserves class identifiers and matches documented sample',()=>
   assert.equal(run('window.__lastRows[0].classNo'),'1/1');
   assert.equal(run('window.__lastRows.filter(r=>r.grade!==null).length'),6);
 });
+test('estimated grades use mid-ranks and skip pending rows',()=>{
+  const scores=[100,99,99,90,85,80,75,70,65,60];
+  const rows=scores.map(total=>({total,grade:'A'}));
+  rows.push({total:null,grade:null});
+  ctx.rankRows=rows;
+  run('assignRankGrades(rankRows)');
+  assert.deepEqual(rows.map(row=>row.rankGrade),[1,2,2,3,3,3,4,4,4,5,null]);
+  assert.ok(nodes.get('resultTable-wrap').innerHTML.includes('예상 등급'));
+  assert.ok(run('buildCsv(window.__lastRows)').includes('예상 등급'));
+});
 console.log('TOTAL',passed,'tests passed');

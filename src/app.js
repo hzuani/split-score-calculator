@@ -316,6 +316,20 @@ document.getElementById('clearBtn').addEventListener('click',()=>{
   ++fileReadToken;document.getElementById('fileInput').value='';clearStudentData();
 });
 
+// 동점자는 소수 둘째 자리까지 비교하고 중간석차를 적용한다.
+function assignRankGrades(rows){
+  const scores=rows.filter(r=>r.grade!==null).map(r=>Number(r.total.toFixed(2)));
+  rows.forEach(r=>{
+    r.rankGrade=null;
+    if(r.grade===null) return;
+    const total=Number(r.total.toFixed(2));
+    const higher=scores.filter(score=>score>total).length;
+    const tied=scores.filter(score=>score===total).length;
+    const percentile=(higher+(tied+1)/2)/scores.length*100;
+    r.rankGrade=[10,34,66,90,100].findIndex(cut=>percentile<=cut+1e-9)+1;
+  });
+}
+
 function runCalculation(){
   const rows=lastStudents.map(s=>{
     const missing=s.scores.some(v=>v===null);
@@ -336,6 +350,7 @@ function runCalculation(){
   });
   const sorted=[...rows].sort((a,b)=>(b.total ?? -Infinity)-(a.total ?? -Infinity) || a.sourceRow-b.sourceRow);
   sorted.forEach((r,i)=>r.rank=i+1);
+  assignRankGrades(rows);
   window.__lastRows=rows;renderSummary(rows);renderTable(rows);
   document.getElementById('exportBtn').disabled=!rows.length;
 }
@@ -349,7 +364,7 @@ function renderSummary(rows){
     <tr><td>분할점수(반올림)</td>${finalCuts.map(c=>`<td>${c ?? '—'}</td>`).join('')}<td>—</td><td>—</td></tr>
     <tr><td>인원수</td>${GRADES.map(g=>`<td>${counts[g]}</td>`).join('')}<td>${valid.length}</td></tr>
     <tr><td>비율(%)</td>${GRADES.map(g=>`<td>${valid.length?(counts[g]/valid.length*100).toFixed(1):'—'}</td>`).join('')}<td>${valid.length?'100.0':'—'}</td></tr></tbody></table>
-    <p class="hint">비율은 판정 완료 학생만 기준으로 계산합니다. 정렬번호는 합계순 표시 순서이며 나이스 석차가 아닙니다.</p>
+    <p class="hint">비율은 판정 완료 학생만 기준으로 계산합니다. 정렬번호는 합계순 표시 순서입니다. 예상 등급은 파일에 있는 판정 완료 학생을 기준으로 계산하므로 수강자 전체의 자료를 불러오세요.</p>
     ${pending?`<p class="warn">판정 보류 ${pending}명: 아래 비고를 확인해 주세요. 보류 학생은 성취도 분포에서 제외했습니다.</p>`:''}
     ${rows.some(r=>r.totalMismatch)?'<p class="warn">파일 합계와 재계산 합계가 다릅니다. 원점수 파일을 넣지 않았는지, 평가 열과 환산점기준 여부를 확인해 주세요.</p>':''}`;
 }
@@ -360,12 +375,12 @@ function formatScore(v){ return v===null || v===undefined ? '—' : v.toFixed(2)
 function renderTable(rows){
   const wrap=document.getElementById('resultTable-wrap');
   if(!rows.length){ wrap.innerHTML='<div class="empty">아직 계산된 결과가 없습니다.</div>';return; }
-  wrap.innerHTML=`<table><thead><tr><th>정렬번호</th><th>원본 행</th><th>학반번호</th><th>성명</th>${COMPONENTS.map(c=>`<th>${esc(c.name)}</th>`).join('')}<th>재계산 합계</th><th>파일 합계</th><th>반올림</th><th>성취도</th><th>비고</th></tr></thead><tbody>
+  wrap.innerHTML=`<table><thead><tr><th>정렬번호</th><th>원본 행</th><th>학반번호</th><th>성명</th>${COMPONENTS.map(c=>`<th>${esc(c.name)}</th>`).join('')}<th>재계산 합계</th><th>파일 합계</th><th>반올림</th><th>성취도</th><th>예상 등급</th><th>비고</th></tr></thead><tbody>
     ${[...rows].sort((a,b)=>a.rank-b.rank).map(r=>`<tr${r.withdrawn?' style="opacity:.6"':r.grade===null?' class="missing-row"':''}>
       <td>${r.rank}</td><td>${r.sourceRow}</td><td>${esc(r.classNo)}</td><td>${esc(r.name)}</td>
       ${r.rawScoreVals.map(v=>`<td>${v===null || v===undefined || v===''?'—':esc(v)}</td>`).join('')}
       <td>${formatScore(r.total)}</td><td>${formatScore(r.fileTotal)}</td><td>${r.rounded ?? '—'}</td>
-      <td>${r.grade?`<span class="grade-badge g-${r.grade}">${r.grade}</span>`:r.withdrawn?'통계 제외':'판정 보류'}</td><td>${esc(note(r))}</td></tr>`).join('')}</tbody></table>`;
+      <td>${r.grade?`<span class="grade-badge g-${r.grade}">${r.grade}</span>`:r.withdrawn?'통계 제외':'판정 보류'}</td><td>${r.rankGrade ?? '—'}</td><td>${esc(note(r))}</td></tr>`).join('')}</tbody></table>`;
 }
 // 사용자 입력은 수식으로 내보내지 않는다. 학반번호는 작은따옴표로 텍스트를 표시한다.
 function csvCell(v,forceText=false){
@@ -374,11 +389,11 @@ function csvCell(v,forceText=false){
   return '"'+s.replace(/"/g,'""')+'"';
 }
 function buildCsv(rows){
-  const header=['정렬번호','원본 행','학반번호','성명',...COMPONENTS.map(c=>c.name),'재계산 합계','파일 합계','반올림','성취도','비고'];
+  const header=['정렬번호','원본 행','학반번호','성명',...COMPONENTS.map(c=>c.name),'재계산 합계','파일 합계','반올림','성취도','예상 등급','비고'];
   const lines=[header.map(v=>csvCell(v)).join(',')];
   [...rows].sort((a,b)=>a.rank-b.rank).forEach(r=>lines.push([
     csvCell(r.rank),csvCell(r.sourceRow),csvCell(r.classNo,true),csvCell(r.name),...r.rawScoreVals.map(v=>csvCell(v)),
-    csvCell(r.total===null?'':r.total.toFixed(2)),csvCell(r.fileTotal===null?'':r.fileTotal.toFixed(2)),csvCell(r.rounded ?? ''),csvCell(r.grade || (r.withdrawn?'통계 제외':'판정 보류')),csvCell(note(r)),
+    csvCell(r.total===null?'':r.total.toFixed(2)),csvCell(r.fileTotal===null?'':r.fileTotal.toFixed(2)),csvCell(r.rounded ?? ''),csvCell(r.grade || (r.withdrawn?'통계 제외':'판정 보류')),csvCell(r.rankGrade ?? ''),csvCell(note(r)),
   ].join(',')));
   return '\uFEFF'+lines.join('\r\n');
 }
